@@ -13,9 +13,20 @@ flowchart LR
 
 The exporter prepares 28 full-screen 412 × 412 frames. ESP-IDF embeds them in the application. LVGL renders the selected frame and the matching Waveshare drivers handle display, touch and power control. The board needs no network or API credential for this mode.
 
-## Planned: physical OpenAI agent interface
+## Companion: one sticker, one saved task
 
-The following components are a design plan, not existing applications in this repository:
+The keypad companion in `companion/` binds each sticker to a saved prompt and a project folder. A press runs that one task. The dot’s `executor` chooses the runner:
+
+- `codex`, also used when `executor` is omitted, runs the local Codex CLI with `--sandbox read-only`. The child process does not receive `OPENAI_API_KEY` or `CODEX_API_KEY`.
+- `agents` builds one agent with the OpenAI Agents SDK and runs it with `Runner.run_sync`. The model comes from the dot, otherwise `OPEN_DOTLET_MODEL`, otherwise `DEFAULT_MODEL` in `companion/tools/dotlet_agents.py`. That constant matches `OpenAIDefaults.model` in the Mac app. The API key comes from `OPENAI_API_KEY` or the OS keychain item `com.heysalad.opendotlet.openai` / `api-key`. It is passed into the SDK client and is not written to logs, the UI, or run history.
+
+By default the agent can list and read files inside the saved project folder, and it does not follow symlinks out of that folder. Shell and write tools are added only when that dot’s `tools` list includes `shell` or `write`. Tracing for the run is disabled. The signed 0.6.0-alpha.2 downloads are the Codex path only.
+
+This is an independent HeySalad project. Using the published SDK with your own API key is not an OpenAI affiliation or endorsement.
+
+## Planned: broader physical agent interface
+
+The following components remain a design plan. They are not what the companion runs today:
 
 ```mermaid
 flowchart TD

@@ -22,6 +22,6 @@ Use the **Windows-x64-Signed.zip** asset. The original unsigned ZIP remains for 
 - Repeat physical USB → key binding → Codex → result on each portable release. Test cable removal, reconnect, held keys, rapid presses and cancellation.
 - Verify supported firmware/pin maps and publish a repeatable keypad build guide and hardware release package.
 - Validate Intel Mac support separately before offering a download for it.
-- Treat API-key mode, general workflows, supported Chrome/plugin distribution and OpenPromptlet task integration as future work.
+- The source tree can run a key through the OpenAI Agents SDK with the caller’s own API key. That path is not in the 0.6.0-alpha.2 downloads, and a live provider acceptance check is still open. Chrome/plugin distribution, general workflows, and OpenPromptlet task integration remain future work.
 
 No account, API key, subscription or Codex binary is bundled. Public alpha tests do not establish battery operation, manufacturing readiness, performance guarantees or support for every USB/board variant.

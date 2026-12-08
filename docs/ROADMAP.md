@@ -14,7 +14,7 @@ This is a proposed delivery sequence for an open-source project. Time windows ar
 - One saved read-only Codex task at a time, using the user's existing Codex CLI sign-in.
 - Earlier prototype acceptance of all 30 key positions and a real physical-key-to-Codex result.
 
-The portable Windows release still needs complete physical USB/provider acceptance. The separate OpenPromptlet controller has its own source/build status. General workflows, direct API-key execution, supported Chrome/plugin distribution and inter-module task integration are not in this baseline.
+The portable Windows release still needs complete physical USB/provider acceptance. The separate OpenPromptlet controller has its own source/build status. General workflows, supported Chrome/plugin distribution and inter-module task integration are not in this baseline. Source now includes an opt-in OpenAI Agents SDK executor (`executor: agents`); the signed alpha.2 downloads do not, and a live provider acceptance check is still open.
 
 ## R1 — Make the alpha easy to try and recover
 
@@ -85,6 +85,8 @@ Deliver:
 **Exit checks:** fresh Chrome/profile install, paired-host and missing-host behavior, invalid origin/message rejection, a genuine browser-to-companion run, cancellation and removal/revocation tests. Publish actual requested browser permissions before release.
 
 ### Bring-your-own API key
+
+**Source status:** a dot can set `executor` to `agents` and run through the OpenAI Agents SDK. Codex stays the default for dots that omit `executor`. The key is read from `OPENAI_API_KEY` or the OS keychain (`com.heysalad.opendotlet.openai` / `api-key`) and is not written to logs, exports, or run history. The model defaults to `OpenAIDefaults.model` / `DEFAULT_MODEL` and can be set per dot or with `OPEN_DOTLET_MODEL`. Default tools are read-only inside the project folder; `shell` and `write` are off unless that dot lists them. This path is in the source tree, not in the 0.6.0-alpha.2 downloads. A live provider call, per-OS keychain acceptance, and cancellation while a request is in flight are still open.
 
 - A separate API-key execution mode with clear account/billing ownership, model selection and usage limits.
 - Keep credentials in the trusted companion's OS credential store; do not embed them in firmware, export packs, URLs or browser storage.

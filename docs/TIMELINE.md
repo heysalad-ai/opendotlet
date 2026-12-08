@@ -46,7 +46,7 @@ A keypad and an encoder/display controller have different jobs and build constra
 
 ### A dotlet starts as a task binding
 
-The first reliable building block is a saved prompt plus a chosen project. A workflow, function or specialized agent can later use that same physical entry point, but needs a clear execution contract, permissions, cancellation and feedback. The current release keeps the saved read-only path as its baseline.
+The first reliable building block is a saved prompt plus a chosen project. In source, that same key can run as a Codex task (the default) or as one OpenAI Agents SDK agent (`executor: agents`). The signed alpha download is still the Codex path. A live API-provider acceptance check is still open.
 
 ### Software before a hardware purchase
 
@@ -59,7 +59,7 @@ The on-screen Run task path lets people test the idea before sourcing a keypad. 
 | **14–20 November** | Launch feedback, setup and reliability | Fresh Mac/Windows setup reports, reproducible issues, complete physical tests and documented reconnect behavior. |
 | **21–27 November** | Key assignments and feedback | Reliable editing/learning of mappings, accessible status/result handling and configuration recovery. |
 | **28 November–11 December** | CLI, local extension contract and bounded workflows | Versioned invocation API, portable read-only examples, cancellation/error behavior and duplicate-execution tests. |
-| **12–25 December** | Chrome extension and API-key mode, as separate acceptance tracks | Browser-to-local authorization checks; keys retained by the trusted host; explicit execution and usage boundaries. |
+| **12–25 December** | Chrome extension, and acceptance of the source API-key executor | Browser-to-local authorization checks. The Agents SDK executor is in source; live provider, keychain, and download packaging checks are still open. |
 | **26 December–8 January 2027** | OpenPromptlet task feedback and modular hardware | Agreed protocol, real status shown on the controller, both modules still useful separately, repeatable fit/wiring evidence. |
 | **9–22 January** | Beta readiness | Supported configurations, fresh-user acceptance, complete licence/build documentation and no unresolved critical execution/recovery failures. |
 

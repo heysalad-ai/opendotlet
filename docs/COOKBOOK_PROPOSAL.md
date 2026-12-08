@@ -37,7 +37,7 @@ The reader would learn to:
 
 The alpha already contains the host/reader/UI pieces. Extracting and validating a minimal standalone teaching example, including the hardware-free fixture, is **proposed work**, not a claim that the finished recipe exists.
 
-The initial scope is one saved read-only task at a time. General writable workflows, concurrent agents, direct API-key keypad execution, packaged Chrome distribution and OpenPromptlet task integration are outside this recipe. The 1/2/4/8-key family images are design concepts and are not submitted as working hardware evidence.
+The initial scope is one saved read-only Codex task at a time. The companion source also has a separate opt-in OpenAI Agents SDK executor; that mode, general writable workflows, concurrent agents, packaged Chrome distribution and OpenPromptlet task integration are outside this recipe. The 1/2/4/8-key family images are design concepts and are not submitted as working hardware evidence.
 
 ## Relationship to existing examples
 
