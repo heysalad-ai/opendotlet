@@ -121,7 +121,7 @@ def ui_handler(root, assets, capability):
                     if self.path in ('/api/state', '/api/ports'):
                         raise ValueError('This action is read-only')
                     length = int(self.headers.get('Content-Length', '0'))
-                    if not 0 <= length <= 16384:
+                    if not 0 <= length <= 524288:
                         raise ValueError('Request too large')
                     body = json.loads(self.rfile.read(length) or b'{}')
                 self.output(200, dotlet.request(route, body, root))

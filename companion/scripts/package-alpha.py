@@ -30,7 +30,8 @@ def main():
     mac=sys.platform=='darwin'; name='opendotlet-host' if mac else 'OpenDotlet'
     command=[sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onedir','--name',name,
              '--distpath',str(out/'runtime'),'--workpath',str(out/'work'),'--specpath',str(out/'spec'),
-             '--collect-submodules','serial','--add-data',str(ROOT/'tools/desktop-ui')+os.pathsep+'desktop-ui']
+             '--collect-submodules','serial','--exclude-module','agents','--exclude-module','keyring',
+             '--exclude-module','openai','--add-data',str(ROOT/'tools/desktop-ui')+os.pathsep+'desktop-ui']
     if mac:
         command+=['--windowed','--osx-bundle-identifier','com.heysalad.opendotlet.host']
         if args.identity:command+=['--codesign-identity',args.identity]

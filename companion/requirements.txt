@@ -3,3 +3,4 @@
 # Codex CLI mode does not import these.
 openai-agents==0.26.2
 keyring==25.7.0
+pyserial==3.5

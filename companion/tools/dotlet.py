@@ -85,7 +85,8 @@ class Host:
         self.config_file = root / 'dots.json'
         if self.config_file.exists():
             self.config = json.loads(self.config_file.read_text())
-            self.validate(self.config)
+            # A missing folder must not stop the host. Run still checks the directory.
+            self.validate(self.config, require_workspace=False)
         else:
             self.config = {'version': 1, 'dots': [{'id': 'project-summary', 'row': 1, 'col': 1,
                            'name': 'Project summary', 'prompt': PROMPT, 'workspace': str(Path(workspace).resolve())}]}
@@ -95,6 +96,7 @@ class Host:
         self.job = None
         self.process = None
         self.worker = None
+        self.agents_cancel = threading.Event()
         self.held = set()
         self.session = None
         self.sequence = -1
@@ -105,7 +107,7 @@ class Host:
         self.learning = None
         saved = json.loads((root / 'runs.json').read_text()) if (root / 'runs.json').exists() else []
         for item in saved:
-            if item.get('status') == 'running':
+            if item.get('status') in ('running', 'cancelling'):
                 item['status'] = 'interrupted'
                 item['error'] = 'Host stopped before a completed response. Press again to start a new run.'
         self.history = collections.deque(saved[:20], maxlen=20)
@@ -116,7 +118,7 @@ class Host:
         self.remote_address = None
 
     @staticmethod
-    def validate(config):
+    def validate(config, require_workspace=True):
         if config.get('version') != 1 or not isinstance(config.get('dots'), list):
             raise ValueError('Unsupported dots configuration')
         ids, positions = set(), set()
@@ -128,7 +130,10 @@ class Host:
                 raise ValueError('Invalid or repeated key position')
             if not dot['name'].strip() or not (1 <= len(dot['prompt'].strip()) <= 4000):
                 raise ValueError('A dot needs a name and prompt (up to 4000 characters)')
-            if not Path(dot['workspace']).is_dir():
+            workspace = dot.get('workspace')
+            if not isinstance(workspace, str) or not workspace.strip():
+                raise ValueError('A dot needs a workspace folder')
+            if require_workspace and not Path(workspace).is_dir():
                 raise ValueError('Workspace folder does not exist')
             dotlet_agents.validate_dot(dot)
             ids.add(dot['id'])
@@ -147,7 +152,7 @@ class Host:
     def save(self, config):
         self.validate(config)
         with self.lock:
-            if self.job and self.job['status'] == 'running':
+            if self._active():
                 raise ValueError('Wait for the current run before changing dots')
             write_private(self.config_file, config)
             self.config = config
@@ -195,7 +200,7 @@ class Host:
             self.held.add(position)
             if not self.enabled:
                 return {'accepted': False, 'reason': 'paused'}
-            if self.job and self.job['status'] == 'running':
+            if self._active():
                 return {'accepted': False, 'reason': 'busy'}
             if self.learning:
                 learned = json.loads(json.dumps(self.config))
@@ -208,22 +213,31 @@ class Host:
             dot = next((d for d in self.config['dots'] if (d['row'], d['col']) == position), None)
             if dot is None:
                 return {'accepted': False, 'reason': 'unassigned'}
-            if self.job and self.job['status'] == 'running':
+            if self._active():
                 return {'accepted': False, 'reason': 'busy'}
             return {'accepted': True, 'job': self.run(dot['id'], 'physical keypad')}
 
     def learn(self, dot_id):
         with self.lock:
-            if self.job and self.job['status'] == 'running':
+            if self._active():
                 raise ValueError('Wait for the current run before learning a key')
             if not any(d['id'] == dot_id for d in self.config['dots']):
                 raise ValueError('Unknown dot')
             self.learning = dot_id
         return {'learning': dot_id}
 
+    def _active(self):
+        """True while a run can still do work. Call with self.lock held."""
+        if self.process is not None:
+            return True
+        if self.worker is not None and self.worker.is_alive():
+            return True
+        status = self.job.get('status') if self.job else None
+        return status in ('running', 'cancelling')
+
     def run(self, dot_id, source='manual'):
         with self.lock:
-            if self.process is not None or (self.job and self.job['status'] == 'running'):
+            if self._active():
                 raise ValueError('A dot is already running or stopping')
             dot = next((d.copy() for d in self.config['dots'] if d['id'] == dot_id), None)
             if dot is None:
@@ -233,9 +247,16 @@ class Host:
             job = {'id': uuid.uuid4().hex, 'dot_id': dot_id, 'name': dot['name'], 'status': 'running',
                    'source': source, 'row': dot['row'], 'col': dot['col'], 'started': time.time(),
                    'result': '', 'error': '', 'thread_id': '', 'executor': dot.get('executor') or 'codex'}
-            self.job = job
+            previous = self.job
             self.history.appendleft(job)
-            self.persist()
+            try:
+                self.persist()
+            except Exception:
+                self.history.popleft()
+                self.job = previous
+                raise
+            self.job = job
+            self.agents_cancel.clear()
             self.worker = threading.Thread(target=self.execute, args=(dot, job), daemon=True)
             self.worker.start()
             return job.copy()
@@ -262,7 +283,7 @@ class Host:
     def execute_agents(self, dot, job):
         try:
             text = dotlet_agents.run_saved_task(
-                dot, cancelled=lambda: job.get('status') != 'running')
+                dot, cancelled=lambda: self.agents_cancel.is_set() or job.get('status') == 'cancelling')
             with self.lock:
                 if job['status'] != 'running':
                     return
@@ -279,6 +300,12 @@ class Host:
                     job['error'] = dotlet_agents.public_error(error)
         finally:
             with self.lock:
+                if job['status'] in ('running', 'cancelling') and self.agents_cancel.is_set():
+                    job['status'] = 'cancelled'
+                    job['result'] = ''
+                elif job['status'] == 'cancelling':
+                    job['status'] = 'cancelled'
+                    job['result'] = ''
                 job['finished'] = time.time()
                 self.persist()
 
@@ -347,12 +374,17 @@ class Host:
     def cancel(self):
         with self.lock:
             if self.job and self.job['status'] == 'running':
-                self.job['status'] = 'cancelled'
-                if self.process and self.process.poll() is None:
-                    if os.name == 'nt':
-                        subprocess.run(['taskkill', '/PID', str(self.process.pid), '/T', '/F'], capture_output=True)
-                    else:
-                        os.killpg(self.process.pid, signal.SIGTERM)
+                if self.job.get('executor') == 'agents' and self.process is None:
+                    # Stay busy until the worker returns. Tools see agents_cancel and do no more work.
+                    self.job['status'] = 'cancelling'
+                    self.agents_cancel.set()
+                else:
+                    self.job['status'] = 'cancelled'
+                    if self.process and self.process.poll() is None:
+                        if os.name == 'nt':
+                            subprocess.run(['taskkill', '/PID', str(self.process.pid), '/T', '/F'], capture_output=True)
+                        else:
+                            os.killpg(self.process.pid, signal.SIGTERM)
                 self.persist()
         return self.snapshot()
 
@@ -404,7 +436,7 @@ def handler(host, token, remote=False):
                     # Round-screen polling must not keep an unrelated keypad alive.
                     return self.reply(200, host.snapshot())
                 length = int(self.headers.get('Content-Length', '0'))
-                if not 0 <= length <= 16384:
+                if not 0 <= length <= 524288:
                     raise ValueError('Request too large')
                 body = json.loads(self.rfile.read(length) or b'{}')
                 if self.command != 'POST':

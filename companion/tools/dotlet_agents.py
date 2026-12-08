@@ -8,10 +8,13 @@ The wiring matches openai-agents 0.26.2: ``Agent``, ``Runner.run_sync``,
 ``RunConfig`` (``model``, ``model_provider``, ``tracing_disabled``) and
 ``OpenAIProvider(api_key=..., use_responses=True)``.
 """
+import collections
 import os
 from pathlib import Path
 import shlex
+import stat
 import subprocess
+import threading
 
 # Do this before the SDK import so the default exporter does not start.
 os.environ.setdefault('OPENAI_AGENTS_DISABLE_TRACING', '1')
@@ -37,6 +40,7 @@ TOOL_NAMES = ('read', 'shell', 'write')
 READ_BYTES = 80_000
 WRITE_CHARS = 100_000
 SHELL_TIMEOUT = 20
+SHELL_OUTPUT = 20_000
 SECRET_ENV = ('OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_THREAD_ID')
 
 
@@ -143,45 +147,90 @@ def validate_dot(dot):
         turn_limit(dot)
 
 
-def contained_path(workspace, relative):
+def _relative_parts(relative):
     if not isinstance(relative, str) or '\x00' in relative:
         raise ValueError('Use a relative path inside the project folder.')
     raw = relative.strip() or '.'
     candidate = Path(raw)
     if candidate.is_absolute():
         raise ValueError('Use a relative path inside the project folder.')
-    root = Path(workspace).resolve()
-    current = root
+    parts = []
     for part in candidate.parts:
-        if part == '.':
+        if part in ('', '.'):
             continue
         if part == '..':
             raise ValueError('Path leaves the project folder.')
-        current = current / part
-        if current.is_symlink():
-            raise ValueError('Refusing to follow a symlink.')
-    resolved = current.resolve()
-    if resolved != root and root not in resolved.parents:
-        raise ValueError('Path leaves the project folder.')
-    return resolved
+        parts.append(part)
+    return parts
+
+
+def _root_fd(workspace):
+    """Open the project directory itself. Later I/O uses this descriptor, not a path."""
+    if os.open not in getattr(os, 'supports_dir_fd', ()) or not hasattr(os, 'O_NOFOLLOW') or not hasattr(os, 'O_DIRECTORY'):
+        raise ValueError('File tools are unavailable because this system cannot pin the project folder.')
+    root = Path(workspace).resolve()
+    try:
+        return os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        raise ValueError('Workspace folder does not exist.') from None
+
+
+def _open_parent(root_fd, directory_parts, create):
+    """Walk directory_parts from root_fd. Returns (fd, close_fd)."""
+    current = root_fd
+    opened = False
+    for part in directory_parts:
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        try:
+            nxt = os.open(part, flags, dir_fd=current)
+        except FileNotFoundError:
+            if not create:
+                raise ValueError('Not a folder in the project.') from None
+            try:
+                os.mkdir(part, dir_fd=current)
+                nxt = os.open(part, flags, dir_fd=current)
+            except OSError:
+                raise ValueError('Could not create that folder.') from None
+        except OSError:
+            raise ValueError('Refusing to follow a symlink.') from None
+        if opened:
+            os.close(current)
+        current = nxt
+        opened = True
+    return current, opened
+
+
+def _entry_kind(parent_fd, name):
+    info = os.lstat(name, dir_fd=parent_fd)
+    if stat.S_ISLNK(info.st_mode):
+        return 'symlink'
+    if stat.S_ISDIR(info.st_mode):
+        return 'dir'
+    return 'file'
 
 
 def read_project_file(workspace, relative):
-    path = contained_path(workspace, relative)
-    if path.is_symlink() or not path.is_file():
+    parts = _relative_parts(relative)
+    if not parts:
         raise ValueError('Not a file in the project folder.')
-    flags = os.O_RDONLY
-    if hasattr(os, 'O_NOFOLLOW'):
-        flags |= os.O_NOFOLLOW
+    root_fd = _root_fd(workspace)
     try:
-        descriptor = os.open(path, flags)
-    except OSError:
-        raise ValueError('Could not read that file.') from None
-    try:
-        with os.fdopen(descriptor, 'rb') as handle:
-            data = handle.read(READ_BYTES + 1)
-    except OSError:
-        raise ValueError('Could not read that file.') from None
+        parent, close_parent = _open_parent(root_fd, parts[:-1], create=False)
+        try:
+            try:
+                file_fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent)
+            except OSError:
+                raise ValueError('Not a file in the project folder.') from None
+            try:
+                with os.fdopen(file_fd, 'rb') as handle:
+                    data = handle.read(READ_BYTES + 1)
+            except OSError:
+                raise ValueError('Could not read that file.') from None
+        finally:
+            if close_parent:
+                os.close(parent)
+    finally:
+        os.close(root_fd)
     text = data[:READ_BYTES].decode('utf-8', errors='replace')
     if len(data) > READ_BYTES:
         text += '\n[truncated]'
@@ -189,33 +238,63 @@ def read_project_file(workspace, relative):
 
 
 def list_project(workspace, relative):
-    path = contained_path(workspace, relative)
-    if path.is_symlink() or not path.is_dir():
-        raise ValueError('Not a folder in the project.')
-    lines = []
-    for child in sorted(path.iterdir(), key=lambda item: item.name)[:200]:
-        if child.is_symlink():
-            kind = 'symlink'
-        elif child.is_dir():
-            kind = 'dir'
-        else:
-            kind = 'file'
-        lines.append(f'{kind} {child.name}')
+    parts = _relative_parts(relative)
+    root_fd = _root_fd(workspace)
+    try:
+        parent, close_parent = _open_parent(root_fd, parts, create=False)
+        try:
+            names = sorted(name for name in os.listdir(parent) if name not in ('.', '..'))[:200]
+            lines = [f'{_entry_kind(parent, name)} {name}' for name in names]
+        finally:
+            if close_parent:
+                os.close(parent)
+    finally:
+        os.close(root_fd)
     return '\n'.join(lines) if lines else '(empty)'
 
 
 def write_project_file(workspace, relative, content):
     if not isinstance(content, str) or len(content) > WRITE_CHARS:
         raise ValueError('Refusing to write that content.')
-    path = contained_path(workspace, relative)
-    root = Path(workspace).resolve()
-    if path == root or path.is_dir():
+    parts = _relative_parts(relative)
+    if not parts:
         raise ValueError('Choose a file inside the project folder.')
-    if path.is_symlink():
-        raise ValueError('Refusing to follow a symlink.')
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding='utf-8')
+    root_fd = _root_fd(workspace)
+    try:
+        parent, close_parent = _open_parent(root_fd, parts[:-1], create=True)
+        try:
+            try:
+                file_fd = os.open(
+                    parts[-1], os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+            except OSError:
+                raise ValueError('Refusing to follow a symlink.') from None
+            try:
+                with os.fdopen(file_fd, 'w', encoding='utf-8') as handle:
+                    handle.write(content)
+            except OSError:
+                raise ValueError('Could not write that file.') from None
+        finally:
+            if close_parent:
+                os.close(parent)
+    finally:
+        os.close(root_fd)
     return f'Wrote {relative}'
+
+
+def _drain_tail(pipe, bucket, limit):
+    try:
+        while True:
+            chunk = pipe.read(4096)
+            if not chunk:
+                break
+            bucket.append(chunk)
+            size = sum(len(item) for item in bucket)
+            while size > limit and len(bucket) > 1:
+                size -= len(bucket.popleft())
+            if bucket and size > limit:
+                bucket[0] = bucket[0][-limit:]
+    finally:
+        pipe.close()
 
 
 def run_project_command(workspace, command):
@@ -231,17 +310,31 @@ def run_project_command(workspace, command):
     for name in SECRET_ENV:
         env.pop(name, None)
     try:
-        completed = subprocess.run(
+        proc = subprocess.Popen(
             argv, cwd=Path(workspace).resolve(), shell=False, env=env,
-            capture_output=True, text=True, timeout=SHELL_TIMEOUT, check=False)
-    except subprocess.TimeoutExpired:
-        return 'Command timed out.'
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     except OSError:
         return 'Command failed to start.'
-    output = (completed.stdout or '') + (completed.stderr or '')
+    stdout, stderr = collections.deque(), collections.deque()
+    stdout_thread = threading.Thread(target=_drain_tail, args=(proc.stdout, stdout, SHELL_OUTPUT), daemon=True)
+    stderr_thread = threading.Thread(target=_drain_tail, args=(proc.stderr, stderr, SHELL_OUTPUT), daemon=True)
+    stdout_thread.start()
+    stderr_thread.start()
+    timed_out = False
+    try:
+        proc.wait(timeout=SHELL_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        proc.kill()
+        proc.wait()
+    stdout_thread.join(timeout=2)
+    stderr_thread.join(timeout=2)
+    if timed_out:
+        return 'Command timed out.'
+    output = ''.join(stdout) + ''.join(stderr)
     if not output:
-        return f'(no output, exit {completed.returncode})'
-    return output[-20000:]
+        return f'(no output, exit {proc.returncode})'
+    return output[-SHELL_OUTPUT:]
 
 
 def instructions_for(dot):
@@ -266,7 +359,7 @@ def agent_name(dot):
     return (cleaned or 'Dotlet')[:64]
 
 
-def build_tools(dot, tool_factory, secret):
+def build_tools(dot, tool_factory, secret, cancelled=None):
     workspace = str(Path(dot['workspace']).resolve())
     selected = tool_selection(dot)
 
@@ -277,10 +370,15 @@ def build_tools(dot, tool_factory, secret):
             rendered = 'Tool failed.'
         return redact(rendered, secret)
 
+    def stopped():
+        return bool(cancelled and cancelled())
+
     tools = []
     if 'read' in selected:
         def list_workspace(relative_path: str) -> str:
             """List names in a project folder. Read-only. Pass . for the project root."""
+            if stopped():
+                return 'Cancelled.'
             try:
                 return scrub(list_project(workspace, relative_path))
             except ValueError as error:
@@ -288,6 +386,8 @@ def build_tools(dot, tool_factory, secret):
 
         def read_workspace_file(relative_path: str) -> str:
             """Read a text file inside the project folder. Read-only. Does not follow symlinks."""
+            if stopped():
+                return 'Cancelled.'
             try:
                 return scrub(read_project_file(workspace, relative_path))
             except ValueError as error:
@@ -298,12 +398,16 @@ def build_tools(dot, tool_factory, secret):
     if 'shell' in selected:
         def run_shell(command: str) -> str:
             """Run one command in the project folder. Present only when this dot lists shell."""
+            if stopped():
+                return 'Cancelled.'
             return scrub(run_project_command(workspace, command))
 
         tools.append(tool_factory(run_shell))
     if 'write' in selected:
         def write_file(relative_path: str, content: str) -> str:
             """Write a text file inside the project folder. Present only when this dot lists write."""
+            if stopped():
+                return 'Cancelled.'
             try:
                 return scrub(write_project_file(workspace, relative_path, content))
             except ValueError as error:
@@ -326,7 +430,7 @@ def run_saved_task(dot, *, cancelled=None, runner=None, provider_factory=None):
             raise ValueError(
                 'Agents mode needs the openai-agents package. From the companion directory run: '
                 'python -m pip install -r requirements.txt')
-        tools = build_tools(dot, agents_sdk.function_tool, secret)
+        tools = build_tools(dot, agents_sdk.function_tool, secret, cancelled)
         agent = agents_sdk.Agent(
             name=agent_name(dot),
             instructions=instructions_for(dot),

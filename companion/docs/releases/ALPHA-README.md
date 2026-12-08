@@ -6,7 +6,7 @@ Download only from opendotlet.com or github.com/heysalad-ai/opendotlet releases.
 Apple Silicon (M1 or newer), macOS 14+. Unzip, drag OpenDotlet.app into Applications, then open it. The saved-task runtime and Python are bundled; no project checkout is needed. This alpha supports the Agent team saved-task workflow. The development app's voice/Ambi features are not included in the release workflow.
 
 ## Windows
-Windows 11 x64. Extract the entire ZIP first, then open OpenDotlet/OpenDotlet.exe. Keep its launcher console open while using the local browser companion; closing the console stops it. Python and pyserial are included. This is an unsigned public alpha; it has no Windows publisher signature. No Mac host is required.
+Windows 11 x64. Use the signed Windows ZIP (launcher signed as HeySalad Inc.). An earlier unsigned ZIP is kept only for provenance. Extract the entire ZIP first, then open OpenDotlet/OpenDotlet.exe. Keep its launcher console open while using the local browser companion; closing the console stops it. Python and pyserial are included. No Mac host is required.
 
 ## First task — no hardware needed
 1. Install the current Codex CLI and sign in with `codex login` in your terminal. Official guide: https://learn.chatgpt.com/docs/codex/cli . Open.Dotlet does not bundle an account, API key or subscription. Your account's normal limits apply.

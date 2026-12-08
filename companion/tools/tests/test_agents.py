@@ -3,6 +3,7 @@ import inspect
 import json
 from pathlib import Path
 import sys
+import threading
 import time
 
 import pytest
@@ -299,18 +300,51 @@ def test_cancel_discards_an_agents_result(tmp_path, monkeypatch):
     saved = json.loads(json.dumps(host.config))
     saved['dots'][0]['executor'] = 'agents'
     host.save(saved)
+    started = threading.Event()
+    release = threading.Event()
 
     def slow(dot, cancelled=None):
-        host.cancel()
+        started.set()
+        assert release.wait(2)
         return 'should not stick'
 
     monkeypatch.setattr(dotlet_agents, 'run_saved_task', slow)
     host.run('project-summary')
+    assert started.wait(2)
+    host.cancel()
+    assert host.job['status'] == 'cancelling'
+    with pytest.raises(ValueError, match='running or stopping'):
+        host.run('project-summary')
+    release.set()
     deadline = time.monotonic() + 5
-    while host.job['status'] == 'running' and time.monotonic() < deadline:
+    while host.job['status'] in ('running', 'cancelling') and time.monotonic() < deadline:
         time.sleep(0.01)
     assert host.job['status'] == 'cancelled'
     assert host.job['result'] != 'should not stick'
+
+
+def test_cancelled_write_tool_does_not_create_a_file(tmp_path):
+    folder = project(tmp_path)
+    tools = dotlet_agents.build_tools(
+        dot(folder, tools=['write']), lambda fn: fn, SECRET, cancelled=lambda: True)
+    assert tools[0]('note.txt', 'nope') == 'Cancelled.'
+    assert not (folder / 'note.txt').exists()
+
+
+def test_host_starts_when_a_saved_workspace_is_missing(tmp_path):
+    folder = project(tmp_path)
+    root = tmp_path / 'data'
+    host = Host(root, folder)
+    missing = tmp_path / 'unplugged'
+    config = json.loads(json.dumps(host.config))
+    config['dots'][0]['workspace'] = str(missing)
+    (root / 'dots.json').write_text(json.dumps(config))
+    restored = Host(root, folder)
+    assert restored.config['dots'][0]['workspace'] == str(missing)
+    with pytest.raises(ValueError, match='Workspace'):
+        restored.run('project-summary')
+    with pytest.raises(ValueError, match='Workspace'):
+        host.save(config)
 
 
 def test_missing_agents_key_fails_without_invoking_codex(tmp_path, monkeypatch):
