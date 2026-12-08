@@ -155,7 +155,9 @@ struct KeyboardView: View {
             .buttonStyle(AccentButtonStyle()).disabled(keyboard.busy || keyboard.snapshot == nil)
           Button("Edit task") { editing = dot }.buttonStyle(StickerButtonStyle()).disabled(keyboard.busy)
         }
-        Text("Press this face on your keypad to run it. Codex has read-only access to the project.")
+        Text(dot.executor == "agents"
+          ? "Press this face to run it as an Agents SDK agent. Shell and write stay off unless this dot lists them."
+          : "Press this face on your keypad to run it. Codex has read-only access to the project.")
           .font(.system(size: 11)).foregroundStyle(DeckStyle.muted).fixedSize(horizontal: false, vertical: true)
       } else {
         Text("Choose what this dotlet should do and the project it should work in. Its physical key will run that saved task.")

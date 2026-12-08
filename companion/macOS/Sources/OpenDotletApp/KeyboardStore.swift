@@ -8,6 +8,57 @@ struct SavedDot: Codable, Identifiable {
   var name: String
   var prompt: String
   var workspace: String
+  var executor: String?
+  var model: String?
+  var tools: [String]?
+  var maxTurns: Int?
+
+  init(id: String, row: Int, col: Int, name: String, prompt: String, workspace: String,
+       executor: String? = nil, model: String? = nil, tools: [String]? = nil, maxTurns: Int? = nil) {
+    self.id = id
+    self.row = row
+    self.col = col
+    self.name = name
+    self.prompt = prompt
+    self.workspace = workspace
+    self.executor = executor
+    self.model = model
+    self.tools = tools
+    self.maxTurns = maxTurns
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case id, row, col, name, prompt, workspace, executor, model, tools
+    case maxTurns = "max_turns"
+  }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    id = try container.decode(String.self, forKey: .id)
+    row = try container.decode(Int.self, forKey: .row)
+    col = try container.decode(Int.self, forKey: .col)
+    name = try container.decode(String.self, forKey: .name)
+    prompt = try container.decode(String.self, forKey: .prompt)
+    workspace = try container.decode(String.self, forKey: .workspace)
+    executor = try container.decodeIfPresent(String.self, forKey: .executor)
+    model = try container.decodeIfPresent(String.self, forKey: .model)
+    tools = try container.decodeIfPresent([String].self, forKey: .tools)
+    maxTurns = try container.decodeIfPresent(Int.self, forKey: .maxTurns)
+  }
+
+  func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(row, forKey: .row)
+    try container.encode(col, forKey: .col)
+    try container.encode(name, forKey: .name)
+    try container.encode(prompt, forKey: .prompt)
+    try container.encode(workspace, forKey: .workspace)
+    try container.encodeIfPresent(executor, forKey: .executor)
+    try container.encodeIfPresent(model, forKey: .model)
+    try container.encodeIfPresent(tools, forKey: .tools)
+    try container.encodeIfPresent(maxTurns, forKey: .maxTurns)
+  }
 }
 struct DotRun: Codable, Identifiable {
   var id: String
@@ -53,7 +104,10 @@ final class KeyboardStore: ObservableObject {
     config.urlCache = nil
     return URLSession(configuration: config)
   }()
-  var busy: Bool { snapshot?.job?.status == "running" }
+  var busy: Bool {
+    let status = snapshot?.job?.status
+    return status == "running" || status == "cancelling"
+  }
   var dots: [SavedDot] { snapshot?.dots ?? [] }
   var status: String { actionError ?? error ?? (busy ? "Codex is running…" : snapshot?.device ?? "Connecting…") }
   var workspace: String {
