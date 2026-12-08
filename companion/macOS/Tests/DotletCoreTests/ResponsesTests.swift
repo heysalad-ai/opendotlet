@@ -6,12 +6,12 @@ final class ResponsesTests: XCTestCase {
   func testRequestIsStatelessTextOnlyAndUsesExpectedEndpoint() throws {
     let messages = [ChatMessage(text: "Hello"), ChatMessage(text: "Hi", kind: .assistant)]
     let request = try ResponsesClient.request(
-      key: "test-key", model: "gpt-5.4-mini", messages: messages)
+      key: "test-key", model: OpenAIDefaults.model, messages: messages)
     XCTAssertEqual(request.url?.absoluteString, "https://api.openai.com/v1/responses")
     XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-key")
     let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
     XCTAssertEqual(body["store"] as? Bool, false)
-    XCTAssertEqual(body["model"] as? String, "gpt-5.4-mini")
+    XCTAssertEqual(body["model"] as? String, OpenAIDefaults.model)
     XCTAssertNil(body["tools"])
     let input = body["input"] as! [[String: String]]
     XCTAssertEqual(input.map { $0["role"] }, ["user", "assistant"])
@@ -33,12 +33,12 @@ final class ResponsesTests: XCTestCase {
     }
     XCTAssertThrowsError(
       try ResponsesClient.request(
-        key: "", model: "gpt-5.4-mini", messages: [ChatMessage(text: "Hi")]))
+        key: "", model: OpenAIDefaults.model, messages: [ChatMessage(text: "Hi")]))
     XCTAssertThrowsError(
       try ResponsesClient.request(key: "test", model: "", messages: [ChatMessage(text: "Hi")]))
     XCTAssertThrowsError(
       try ResponsesClient.request(
-        key: "test", model: "gpt-5.4-mini",
+        key: "test", model: OpenAIDefaults.model,
         messages: [ChatMessage(text: String(repeating: "a", count: 16001))]))
   }
   func testRealURLSessionPathWithProtocolFixture() async throws {
@@ -46,7 +46,7 @@ final class ResponsesTests: XCTestCase {
     config.protocolClasses = [ResponseFixtureProtocol.self]
     let client = ResponsesClient(session: URLSession(configuration: config))
     let text = try await client.reply(
-      key: "fixture-not-a-real-key", model: "gpt-5.4-mini",
+      key: "fixture-not-a-real-key", model: OpenAIDefaults.model,
       messages: [ChatMessage(text: "Fixture request")])
     XCTAssertEqual(text, "Fixture reply")
   }

@@ -1,4 +1,5 @@
 import Combine
+import DotletCore
 import Foundation
 import Security
 
@@ -8,7 +9,7 @@ final class AISettings: ObservableObject {
   @Published var errorMessage: String?
   @Published var keyDraft = ""
   @Published var model: String =
-    UserDefaults.standard.string(forKey: "openAIModel") ?? "gpt-5.4-mini"
+    UserDefaults.standard.string(forKey: "openAIModel") ?? OpenAIDefaults.model
   {
     didSet { UserDefaults.standard.set(model, forKey: "openAIModel") }
   }

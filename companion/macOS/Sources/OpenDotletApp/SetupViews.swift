@@ -275,7 +275,7 @@ struct AISetupView: View {
             Divider().overlay(DeckStyle.line)
             TextField("", text: $settings.model).textFieldStyle(.roundedBorder)
               .inputHint("Model", empty: settings.model.isEmpty).accessibilityLabel("Model")
-            Text("Default: gpt-5.4-mini. Use a model available to your API project.")
+            Text("Default: \(OpenAIDefaults.model). Use a model available to your API project.")
               .font(.system(size: 11)).foregroundStyle(DeckStyle.muted)
             if let error = settings.errorMessage { InlineNotice(text: error) }
           }

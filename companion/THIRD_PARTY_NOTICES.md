@@ -1,5 +1,9 @@
 # Third-party notices
 
+## Optional Agents SDK executor
+
+Agents mode imports the PyPI packages `openai-agents` (OpenAI Agents SDK, MIT, currently pinned at 0.26.2) and `keyring` (MIT) when a dot sets `executor` to `agents`. They are not bundled in the 0.6.0-alpha.2 downloads, and Codex mode does not need them. Using the published SDK with your own API key does not make Open.Dotlet an OpenAI product or an endorsement.
+
 ## Portable saved-task alpha runtime
 
 The downloadable 0.6.0 alpha bundles CPython 3.12, pyserial 3.5 (BSD), and the PyInstaller bootloader (GPL with its bootloader exception). Full runtime notices are included in the archive's `licenses` directory. The Python runtime licence is copied from the interpreter used for each platform build. No Codex binary, account, API key, Ambi engine, speech model or private state is redistributed.

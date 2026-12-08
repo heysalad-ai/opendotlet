@@ -6,7 +6,7 @@
 
 **Give your favourite prompts a button.**
 
-A build-your-own, 30-key prompting tablet for saved Codex tasks. Made by [HeySalad](https://github.com/heysalad-ai).
+A build-your-own, 30-key prompting tablet. Each sticker is a saved task: Codex by default, or an OpenAI Agents SDK agent when that key opts in. Made by [HeySalad](https://github.com/heysalad-ai).
 
 **[Website](https://opendotlet.com) · [Download](https://github.com/heysalad-ai/opendotlet/releases/tag/v0.6.0-alpha.2) · [Product Hunt](https://www.producthunt.com/products/open-dotlet) · [Timeline](docs/TIMELINE.md) · [Roadmap](docs/ROADMAP.md) · [Support](https://buymeacoffee.com/heysalad)**
 
@@ -34,7 +34,41 @@ Run the first saved task **without a keypad**. Open.Dotlet uses your own Codex C
 
 The starter task asks: “Summarise the current project and suggest three next steps; do not change files or run external actions.” One saved read-only task runs at a time. Your Codex account's normal access and usage limits apply; no account, API key or subscription is included.
 
-[Setup and release notes](https://github.com/heysalad-ai/opendotlet/releases/tag/v0.6.0-alpha.2) · [Checksums](https://github.com/heysalad-ai/opendotlet/releases/download/v0.6.0-alpha.2/SHA256SUMS.txt) · [Companion source](https://github.com/heysalad-ai/opendotlet/tree/v0.6.0-alpha.2/companion)
+## What a sticker runs
+
+A dotlet is one face and one saved task. “Agent” means that task’s runner, not an OpenAI product and not a team of agents behind the key.
+
+| `executor` | What a press runs | Credential |
+| --- | --- | --- |
+| `codex` (default when the field is omitted) | Your local Codex CLI, `codex exec --sandbox read-only` | Codex sign-in. `OPENAI_API_KEY` and `CODEX_API_KEY` are removed from that process. |
+| `agents` | One agent built with the official `openai-agents` Python SDK (`Agent` + `Runner.run_sync`) | Your own API key, from `OPENAI_API_KEY` or the OS keychain. It is not printed, logged, or saved in run history. |
+
+The signed 0.6.0-alpha.2 downloads are still Codex-only. Agents mode is in this source tree.
+
+The sticker does not change. The dot saved for that key does: its prompt is the task, and its project folder is the only directory the default tools can read. Shell and write tools stay off unless that dot’s `tools` list includes `shell` or `write`. Those tools are not a sandbox; a shell command runs as you, with the API key variables removed.
+
+### Try agents mode from source
+
+```sh
+git clone https://github.com/heysalad-ai/opendotlet.git
+cd opendotlet/companion
+python -m pip install -r requirements.txt
+export OPENAI_API_KEY="your key"
+```
+
+Leave the key unset to use the OS keychain item the Mac app already writes: service `com.heysalad.opendotlet.openai`, account `api-key`. macOS may ask you to allow that read. The key is never printed.
+
+In the local companion, choose **OpenAI Agents SDK** for a sticker and save. Or add the field to that dot in `dots.json`:
+
+```json
+{ "executor": "agents" }
+```
+
+Add `"model"` on that dot, or set `OPEN_DOTLET_MODEL`, to override the default. The default lives in one Swift constant, `OpenAIDefaults.model`, and one Python constant, `DEFAULT_MODEL` in `companion/tools/dotlet_agents.py`. Today both are `gpt-5.4-mini`. Leave `model` unset to use it.
+
+Then start the companion from `companion/` with `python tools/dotlet_runtime.py desktop`. Existing dots with no `executor` keep using Codex. This project is independent of OpenAI and is not endorsed by OpenAI. Your API account is billed for agents-mode usage; a ChatGPT subscription is separate.
+
+[Setup and release notes](https://github.com/heysalad-ai/opendotlet/releases/tag/v0.6.0-alpha.2) · [Checksums](https://github.com/heysalad-ai/opendotlet/releases/download/v0.6.0-alpha.2/SHA256SUMS.txt) · [Companion source](companion/)
 
 ## Your dotlets
 
@@ -52,17 +86,17 @@ Each little face is a task binding: give it a saved prompt and project, then use
 This is a real development-app screenshot. Its additional voice and advanced-agent navigation is outside the downloadable saved-task alpha.
 </details>
 
-![Keypad to saved task to Codex to result](docs/media/how-it-works.svg)
+![Keypad to saved task to Codex or an Agents SDK agent](docs/media/how-it-works.svg)
 
 ## Available now and next
 
 | Available in the public alpha | Planned or needs more validation |
 | --- | --- |
-| Saved read-only tasks, editable assignments and results/history | General writable workflows and independent concurrent agents |
+| Saved read-only tasks, editable assignments and results/history. Codex CLI is the default runner. | General writable workflows and independent concurrent agents |
 | Native Mac app and Windows local browser companion | Packaged Chrome extension and supported plugin installation |
 | Illustrated 30-key map, starter task, cancel/pause controls | Rich task-status lighting and shareable workflow packs |
 | USB connection support; earlier prototype key-to-Codex flow demonstrated | Fresh full USB-to-provider acceptance on the portable Windows release |
-| Signed downloads; bundled local Python runtime | Direct API-key keypad execution and clean-machine onboarding |
+| Signed downloads; bundled local Python runtime. From source, a per-key OpenAI Agents SDK mode that uses your own API key. | Agents mode inside the signed alpha.2 downloads, a live provider acceptance check, and clean-machine onboarding |
 
 The keypad prototype's 30 press/release positions were tested on 13 November. The white-logo key ran a real read-only Codex task and showed its result in the Mac development app. The signed Windows download passed clean-state startup, UI and authenticated local-API checks; that is separate from the remaining Windows hardware test.
 
@@ -84,13 +118,13 @@ This repository also preserves the earlier ESP32-S3 round-display gallery: [firm
 | 13 November — public Mac and signed Windows alpha.2 | Released and download-verified |
 | 14 November, 08:01 GMT — Product Hunt launch | Scheduled by Product Hunt |
 | Next — onboarding, clean-machine and hardware reliability | Planned first milestone |
-| Then — mappings, CLI/plugins, Chrome, API-key mode and modular feedback | Proposed phased roadmap |
+| Then — mappings, CLI/plugins, Chrome, packaged API-key mode and modular feedback | Proposed phased roadmap. Agents SDK execution is in source; the signed download and a live provider check are still open. |
 
 The [full timeline](docs/TIMELINE.md) explains the decisions and evidence. The [roadmap](docs/ROADMAP.md) gives indicative windows, deliverables, dependencies and acceptance checks; future dates are targets, not shipping promises.
 
 ## Source and contributions
 
-The downloadable companion's exact source is under the **alpha.2 release tag**, in `companion/`. The default branch retains the round-gallery source and current project documentation.
+Companion source lives in `companion/` on the default branch. The downloadable 0.6.0-alpha.2 apps were built from the `v0.6.0-alpha.2` tag and are still Codex-only. Clone that tag when you need the exact alpha source:
 
 ```sh
 git clone --branch v0.6.0-alpha.2 https://github.com/heysalad-ai/opendotlet.git

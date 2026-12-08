@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Open.Dotlet shared saved-action host and CLI. Python 3.10+, stdlib only.
+"""Open.Dotlet shared saved-action host and CLI. Python 3.10+.
 
 The native app, CLI and extensions all call this loopback service. A separate,
 explicitly enabled TLS listener accepts paired keypad events and a fixed Project
 summary action, never arbitrary prompts or shell commands.
+
+Codex CLI is the default executor. A dot may set executor to "agents" to run
+through the OpenAI Agents SDK (see dotlet_agents.py). Existing dots without an
+executor stay on Codex.
 """
 import argparse
 import collections
@@ -23,6 +27,8 @@ import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import dotlet_agents
 
 PROMPT = 'Summarise the current project and suggest three next steps; do not change files or run external actions'
 KEY = re.compile(r'^KEY row=([1-5]) col=([1-6]) led=(\d+) (DOWN|UP) tested=\d+/30$')
@@ -124,6 +130,7 @@ class Host:
                 raise ValueError('A dot needs a name and prompt (up to 4000 characters)')
             if not Path(dot['workspace']).is_dir():
                 raise ValueError('Workspace folder does not exist')
+            dotlet_agents.validate_dot(dot)
             ids.add(dot['id'])
             positions.add(position)
 
@@ -131,6 +138,8 @@ class Host:
         with self.lock:
             return {'version': 1, 'dots': self.config['dots'], 'job': self.job,
                     'runtime': {'codex_available': bool(self.executable or codex_command()),
+                                'agents_available': dotlet_agents.sdk_installed(),
+                                'default_model': dotlet_agents.DEFAULT_MODEL,
                                 'portable': self.device_manager is not None},
                     'device': self.device if time.monotonic() - self.device_seen < 6 else 'Disconnected', 'last_event': self.last_event, 'enabled': self.enabled,
                     'history': list(self.history), 'learning': self.learning, 'remote_address': self.remote_address}
@@ -222,7 +231,8 @@ class Host:
             if not Path(dot['workspace']).is_dir():
                 raise ValueError('Workspace folder no longer exists')
             job = {'id': uuid.uuid4().hex, 'dot_id': dot_id, 'name': dot['name'], 'status': 'running',
-                   'source': source, 'row': dot['row'], 'col': dot['col'], 'started': time.time(), 'result': '', 'error': '', 'thread_id': ''}
+                   'source': source, 'row': dot['row'], 'col': dot['col'], 'started': time.time(),
+                   'result': '', 'error': '', 'thread_id': '', 'executor': dot.get('executor') or 'codex'}
             self.job = job
             self.history.appendleft(job)
             self.persist()
@@ -234,6 +244,45 @@ class Host:
         write_private(self.root / 'runs.json', list(self.history))
 
     def execute(self, dot, job):
+        executor = dot.get('executor') or 'codex'
+        with self.lock:
+            job['executor'] = executor
+        if executor == 'agents':
+            self.execute_agents(dot, job)
+        elif executor == 'codex':
+            self.execute_codex(dot, job)
+        else:
+            with self.lock:
+                if job['status'] == 'running':
+                    job['status'] = 'failed'
+                    job['error'] = 'executor must be codex or agents.'
+                job['finished'] = time.time()
+                self.persist()
+
+    def execute_agents(self, dot, job):
+        try:
+            text = dotlet_agents.run_saved_task(
+                dot, cancelled=lambda: job.get('status') != 'running')
+            with self.lock:
+                if job['status'] != 'running':
+                    return
+                if text:
+                    job['result'] = text[-100000:]
+                    job['status'] = 'completed'
+                else:
+                    job['status'] = 'failed'
+                    job['error'] = 'Agents SDK returned no text.'
+        except Exception as error:
+            with self.lock:
+                if job['status'] == 'running':
+                    job['status'] = 'failed'
+                    job['error'] = dotlet_agents.public_error(error)
+        finally:
+            with self.lock:
+                job['finished'] = time.time()
+                self.persist()
+
+    def execute_codex(self, dot, job):
         proc = None
         try:
             env = os.environ.copy()

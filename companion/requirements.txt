@@ -1,0 +1,5 @@
+# Agents SDK mode. Checked against openai-agents 0.26.2:
+# Agent, Runner.run_sync, RunConfig.tracing_disabled, OpenAIProvider(api_key, use_responses).
+# Codex CLI mode does not import these.
+openai-agents==0.26.2
+keyring==25.7.0

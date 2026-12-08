@@ -17,6 +17,6 @@ Windows 11 x64. Extract the entire ZIP first, then open OpenDotlet/OpenDotlet.ex
 The Windows form needs the full path to an existing local project folder. Close the local companion and launcher when finished. Tasks and results are stored in your user profile, not sent to HeySalad. Prompts and selected project context are processed through your own Codex account.
 
 ## Scope
-Saved read-only tasks, editable assignments, results/history, cancel/pause and direct USB connection. API-key keypad execution, independent agent teams, general writable automation and OpenPromptlet task-state integration are not part of this alpha.
+Saved read-only tasks, editable assignments, results/history, cancel/pause and direct USB connection. This packaged alpha runs those tasks through Codex CLI only. Current source adds an opt-in OpenAI Agents SDK executor (`executor: agents`); it is not in this download. Independent agent teams, general writable automation and OpenPromptlet task-state integration are not part of this alpha.
 
 This is an independent HeySalad project, not affiliated with or endorsed by OpenAI. Code and artwork have separate licence boundaries; see THIRD_PARTY_NOTICES.md. No personal settings, recordings, sign-in tokens or developer mappings are included.
